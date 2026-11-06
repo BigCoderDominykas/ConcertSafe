@@ -1,0 +1,10 @@
+# Local PostgreSQL started automatically by `./mvnw spring-boot:run` (spring-boot-docker-compose).
+services:
+  postgres:
+    image: 'postgres:17.6'
+    environment:
+      - 'POSTGRES_DB=concertsafe'
+      - 'POSTGRES_USER=concertsafe'
+      - 'POSTGRES_PASSWORD=concertsafe'
+    ports:
+      - '5432'
