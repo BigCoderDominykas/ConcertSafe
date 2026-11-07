@@ -7,4 +7,4 @@ services:
       - 'POSTGRES_USER=concertsafe'
       - 'POSTGRES_PASSWORD=concertsafe'
     ports:
-      - '5432'
+      - '5432:5432'   # fixed host port so IntelliJ / psql can connect at localhost:5432

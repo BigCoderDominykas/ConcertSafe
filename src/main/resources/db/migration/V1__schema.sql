@@ -39,10 +39,11 @@ CREATE TABLE reservations (
 CREATE INDEX idx_reservations_tenant ON reservations (tenant_id);
 
 CREATE TABLE reservation_seats (
+    id             BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     reservation_id BIGINT  NOT NULL REFERENCES reservations (id),
     seat_id        BIGINT  NOT NULL REFERENCES seats (id),
     active         BOOLEAN NOT NULL DEFAULT TRUE,
-    PRIMARY KEY (reservation_id, seat_id)
+    CONSTRAINT uq_seat_once_per_reservation UNIQUE (reservation_id, seat_id)
 );
 
 -- Safety net under the row-locking logic: the database itself refuses a second active reservation for a seat.
