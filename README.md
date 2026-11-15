@@ -13,7 +13,7 @@ Design document (stage I): [1-etapas-projektavimo-dokumentas.pdf](1-etapas-proje
 | JDK | 21 | `java -version` must report 21 |
 | Docker | 29.x | Docker Desktop or colima; runs PostgreSQL and the test database |
 | Docker Compose | 2.x+ | bundled with Docker Desktop; with colima: `brew install docker-compose` |
-| Maven | — | not needed, the bundled wrapper `./mvnw` downloads Maven 3.10 |
+| Maven | — | not needed, the bundled wrapper `./mvnw` downloads Maven 3.9.11 |
 
 Used inside the project: Spring Boot 4.1.2, PostgreSQL 17.6 (Docker image `postgres:17.6`),
 Flyway, JUnit 5, Testcontainers. No API keys are needed.
