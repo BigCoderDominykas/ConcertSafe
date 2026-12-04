@@ -16,6 +16,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import lt.concertsafe.IntegrationTest;
 import lt.concertsafe.domain.ReservationStatus;
+import lt.concertsafe.domain.Role;
 
 /** Tests of the core module (ReservationService) against a real PostgreSQL database. */
 class ReservationServiceTest extends IntegrationTest {
@@ -106,7 +107,8 @@ class ReservationServiceTest extends IntegrationTest {
 		ReservationResult first = reservationService.reserve("tenant-a", "concert-101", "customer-1",
 				List.of("A1"));
 
-		ReservationResult cancelled = reservationService.cancel("tenant-a", first.reservationId());
+		ReservationResult cancelled = reservationService.cancel("tenant-a", first.reservationId(), "customer-1",
+				Role.CUSTOMER);
 		ReservationResult second = reservationService.reserve("tenant-a", "concert-101", "customer-2",
 				List.of("A1"));
 

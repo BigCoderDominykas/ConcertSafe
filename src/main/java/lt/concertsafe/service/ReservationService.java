@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import lt.concertsafe.domain.Reservation;
 import lt.concertsafe.domain.ReservationStatus;
+import lt.concertsafe.domain.Role;
 import lt.concertsafe.domain.Seat;
 import lt.concertsafe.repository.ConcertRepository;
 import lt.concertsafe.repository.ReservationRepository;
@@ -80,10 +81,20 @@ public class ReservationService {
 		return ReservationResult.from(reservation);
 	}
 
+	/**
+	 * Cancels a reservation. A CUSTOMER may cancel only their own reservations,
+	 * an ADMIN may cancel any reservation of their tenant.
+	 */
 	@Transactional
-	public ReservationResult cancel(String tenantId, Long reservationId) {
+	public ReservationResult cancel(String tenantId, Long reservationId, String requestedBy, Role requesterRole) {
 		Reservation reservation = reservationRepository.findByIdAndTenantId(reservationId, tenantId)
 			.orElseThrow(() -> new NotFoundException("Reservation " + reservationId + " not found."));
+
+		// Someone else's reservation gets the same answer as a missing one, so nothing leaks.
+		boolean ownReservation = reservation.getCustomerId().equals(requestedBy);
+		if (requesterRole != Role.ADMIN && !ownReservation) {
+			throw new NotFoundException("Reservation " + reservationId + " not found.");
+		}
 
 		if (reservation.getStatus() == ReservationStatus.CANCELLED) {
 			throw new SeatConflictException("Reservation " + reservationId + " is already cancelled.");
@@ -91,6 +102,15 @@ public class ReservationService {
 
 		reservation.cancel();
 		return ReservationResult.from(reservation);
+	}
+
+	/** All reservations of one tenant, newest last. Only admins can call this (see SecurityConfig). */
+	@Transactional(readOnly = true)
+	public List<ReservationResult> listReservations(String tenantId) {
+		return reservationRepository.findByTenantIdOrderById(tenantId)
+			.stream()
+			.map(ReservationResult::from)
+			.toList();
 	}
 
 }

@@ -27,6 +27,7 @@ import com.nimbusds.jose.jwk.source.ImmutableSecret;
  * Security rules of the API.
  *
  * - POST /auth/login is open; every other endpoint needs a valid JWT ("Authorization: Bearer ...").
+ * - Some endpoints also need a role (hasRole); a logged-in user without it gets 403.
  * - STATELESS: no HTTP session is created. Each request is authenticated only by its own token,
  *   so any server instance can handle any request.
  * - The token is signed with a secret key (HMAC SHA-256) that comes from the JWT_SECRET environment variable.
@@ -47,6 +48,8 @@ public class SecurityConfig {
 			.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 			.authorizeHttpRequests(auth -> auth
 				.requestMatchers(HttpMethod.POST, "/auth/login").permitAll()
+				// Role rules: only organizer staff may list all reservations of their tenant.
+				.requestMatchers(HttpMethod.GET, "/reservations").hasRole("ADMIN")
 				.anyRequest().authenticated())
 			.oauth2ResourceServer(oauth -> oauth
 				.jwt(jwt -> jwt.jwtAuthenticationConverter(rolesFromToken()))

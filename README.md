@@ -44,12 +44,13 @@ are in `compose.yaml` and are picked up automatically, so nothing needs to be co
 ```
 
 Tests start their own throw-away PostgreSQL 17.6 container (Testcontainers) and reset the demo data
-before every test. 18 tests:
+before every test. 24 tests:
 
 | Test class | What it checks |
 |------------|----------------|
 | `ReservationServiceTest` | normal reservation; **20 concurrent requests for one seat → exactly 1 success, 19 conflicts**; all-or-nothing when a seat is missing or taken; cancel frees seats; duplicate seats rejected |
 | `TenantIsolationTest` | a logged-in tenant-b user cannot read seats, reserve seats or cancel reservations of tenant-a's concert |
+| `RoleAccessTest` | ADMIN may list all reservations of their tenant, CUSTOMER gets 403; customers cancel only their own reservations, admins any of their tenant |
 | `AuthenticationTest` | login returns a token with tenant and role; wrong password, missing token and tampered token → 401 |
 | `ReservationApiTest` | HTTP status codes and JSON bodies: 200, 201, 409, 404, 400 |
 | `ConcertSafeApplicationTests` | schema and demo data are created |
@@ -81,8 +82,17 @@ The tenant and the customer are taken from the token, so a user can only act wit
 |--------|------|------|---------|
 | POST | `/auth/login` | `{"username", "password"}` | 200, `{token, tenantId, role, expiresInSeconds}` |
 | GET | `/concerts/{concertId}/seats` | – | 200, list of `{seatId, status}` |
-| POST | `/reservations` | `{"concertId", "seatIds": [...]}` | 201, `{reservationId, status: "RESERVED", seatIds}` |
-| DELETE | `/reservations/{reservationId}` | – | 200, `{reservationId, status: "CANCELLED", seatIds}` |
+| POST | `/reservations` | `{"concertId", "seatIds": [...]}` | 201, `{reservationId, status: "RESERVED", customerId, seatIds}` |
+| DELETE | `/reservations/{reservationId}` | – | 200, `{reservationId, status: "CANCELLED", customerId, seatIds}` |
+| GET | `/reservations` | – | **ADMIN only**: 200, all reservations of the admin's tenant |
+
+Roles:
+
+| Action | CUSTOMER | ADMIN |
+|--------|----------|-------|
+| view seats, reserve | ✔ own tenant | ✔ own tenant |
+| cancel a reservation | only own (else 404) | any of own tenant |
+| list all reservations | ✘ 403 | ✔ own tenant |
 
 Errors return `{"status": "...", "message": "..."}`:
 
@@ -90,7 +100,8 @@ Errors return `{"status": "...", "message": "..."}`:
 |------|------|
 | 400 BAD_REQUEST | empty seat list, missing field, same seat twice |
 | 401 UNAUTHORIZED | wrong username/password, missing, invalid or expired token |
-| 404 NOT_FOUND | concert/seat/reservation does not exist **or belongs to another tenant** |
+| 403 FORBIDDEN | logged in, but the role may not do this |
+| 404 NOT_FOUND | concert/seat/reservation does not exist, **belongs to another tenant**, or (for customers) belongs to another customer |
 | 409 CONFLICT | a requested seat is already reserved (nothing is reserved), or reservation already cancelled |
 
 ## Demo
