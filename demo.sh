@@ -32,7 +32,8 @@ seats() { # token
 
 echo "0. Reset demo data (all seats free, no reservations)"
 if command -v docker-compose >/dev/null; then COMPOSE="docker-compose"; else COMPOSE="docker compose"; fi
-$COMPOSE exec -T postgres psql -q -U concertsafe -d concertsafe < src/test/resources/reset-data.sql
+$COMPOSE exec -T postgres psql -q -U concertsafe -d concertsafe < src/test/resources/reset-data.sql \
+  || { echo "Reset failed: is the system running (docker compose up) and does the .env file exist?"; exit 1; }
 
 echo "   Logging in customer-1 .. customer-100 (tenant-a) and customer-b1 (tenant-b)..."
 for i in $(seq 1 100); do login "customer-$i" > "$WORK/token-$i" & done; wait

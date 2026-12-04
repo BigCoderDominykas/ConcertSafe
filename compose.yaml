@@ -1,10 +1,33 @@
-# Local PostgreSQL started automatically by `./mvnw spring-boot:run` (spring-boot-docker-compose).
+# Whole system: PostgreSQL + the ConcertSafe API, each in its own container.
+# Start:  docker compose up --build        (values come from the .env file, see .env.example)
 services:
   postgres:
-    image: 'postgres:17.6'
+    image: postgres:17.6
     environment:
-      - 'POSTGRES_DB=concertsafe'
-      - 'POSTGRES_USER=concertsafe'
-      - 'POSTGRES_PASSWORD=concertsafe'
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
     ports:
-      - '5432:5432'   # fixed host port so IntelliJ / psql can connect at localhost:5432
+      - "${DB_PORT:-5432}:5432"   # so IntelliJ / psql / a locally run app can reach it
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy   # start the API only when the database accepts connections
+    # Configuration from environment variables - read by application.properties (${DB_HOST}, ${JWT_SECRET}, ...).
+    environment:
+      DB_HOST: postgres              # inside Docker, containers reach each other by service name
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the .env file}
+      JWT_TTL: ${JWT_TTL:-1h}
+    ports:
+      - "${APP_PORT:-8080}:8080"

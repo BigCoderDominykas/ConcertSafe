@@ -8,34 +8,70 @@ Design document (stage I): [1-etapas-projektavimo-dokumentas.pdf](1-etapas-proje
 
 ## Requirements
 
-| Tool | Version | Notes |
-|------|---------|-------|
-| JDK | 21 | `java -version` must report 21 |
-| Docker | 29.x | Docker Desktop or colima; runs PostgreSQL and the test database |
-| Docker Compose | 2.x+ | bundled with Docker Desktop; with colima: `brew install docker-compose` |
+| Tool | Version | Needed for |
+|------|---------|------------|
+| Docker | 29.x | running the system (Docker Desktop, or colima on macOS) |
+| Docker Compose | 2.x+ | `docker compose` – bundled with Docker Desktop; with colima: `brew install docker-compose` (then use `docker-compose`) |
+| JDK | 21 | only for running the tests or the app outside Docker (`java -version` must report 21) |
 | Maven | — | not needed, the bundled wrapper `./mvnw` downloads Maven 3.9.11 |
 
-Used inside the project: Spring Boot 4.1.2, PostgreSQL 17.6 (Docker image `postgres:17.6`),
-Flyway, JUnit 5, Testcontainers. No API keys are needed.
+Used inside the project: Spring Boot 4.1.2, Spring Security (JWT), PostgreSQL 17.6 (Docker image `postgres:17.6`),
+Flyway, JUnit 5, Testcontainers. Runtime image: `eclipse-temurin:21-jre`. No external API keys are needed.
 
-If you use **colima** instead of Docker Desktop, export these before running tests:
+## Run (Docker, one command)
+
+One-time setup – create the configuration file and set your own JWT secret in it:
+
+```bash
+cp .env.example .env
+```
+
+Start the whole system (PostgreSQL + API):
+
+```bash
+docker compose up --build
+```
+
+The API is on http://localhost:8080. Stop with Ctrl+C; `docker compose down -v` also deletes the database
+(the next start recreates it with clean demo data).
+
+### Configuration via environment variables
+
+| Variable | Used by | Meaning |
+|----------|---------|---------|
+| `DB_NAME`, `DB_USER`, `DB_PASSWORD` | postgres + app | database name and credentials |
+| `DB_HOST`, `DB_PORT` | app | set by [compose.yaml](compose.yaml) to the `postgres` container |
+| `JWT_SECRET` | app | key that signs login tokens (≥ 32 characters); **required**, compose refuses to start without it |
+| `JWT_TTL` | app | token lifetime, e.g. `1h` |
+| `APP_PORT`, `DB_PORT` | host | ports published on your machine (default 8080 and 5432) |
+
+Flow: `.env` → [compose.yaml](compose.yaml) `environment:` → container environment →
+[application.properties](src/main/resources/application.properties) (`${DB_HOST}`, `${JWT_SECRET}`, …).
+Check what a container received: `docker compose exec app env`.
+
+### Running the app outside Docker (IntelliJ)
+
+```bash
+docker compose up -d postgres
+./mvnw spring-boot:run
+```
+
+Without environment variables the app uses the local defaults from `application.properties`
+(database on localhost:5432, a development-only JWT secret).
+
+### Stateless API
+
+The API keeps no session or user data in server memory. Every request carries its login token; the server checks
+the token's signature with `JWT_SECRET` and reads the user, tenant and role from it, and all other data is read
+from PostgreSQL. A token therefore keeps working after the app container is restarted
+(`docker compose restart app`), and any number of app instances could serve requests.
+
+If you use **colima** instead of Docker Desktop, export these before running the tests:
 
 ```bash
 export DOCKER_HOST="unix://$HOME/.colima/default/docker.sock"
 export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
 ```
-
-## Run
-
-```bash
-./mvnw spring-boot:run
-```
-
-This one command starts PostgreSQL from [compose.yaml](compose.yaml), applies the Flyway migrations
-(schema + demo data) and starts the API on http://localhost:8080. Stopping the app (Ctrl+C) also stops the database.
-
-Configuration: [application.properties](src/main/resources/application.properties). Database credentials
-are in `compose.yaml` and are picked up automatically, so nothing needs to be configured by hand.
 
 ## Tests
 
@@ -118,7 +154,7 @@ Errors return `{"status": "...", "message": "..."}`:
 
 ## Demo
 
-With the app running, in a second terminal:
+With the system running (`docker compose up`), in a second terminal:
 
 ```bash
 ./demo.sh
@@ -143,11 +179,11 @@ curl -X POST localhost:8080/reservations -H "Authorization: Bearer $TOKEN" -H "C
 curl -X DELETE localhost:8080/reservations/1 -H "Authorization: Bearer $TOKEN"
 ```
 
-To look at the database while the app runs: connect any SQL client to `localhost:5432`, database
-`concertsafe`, user/password `concertsafe`, or use psql in the container:
-`docker-compose exec postgres psql -U concertsafe -d concertsafe`.
+To look at the database while the system runs: connect any SQL client to `localhost:5432`, database
+`concertsafe`, user/password `concertsafe` (values from `.env`), or use psql in the container:
+`docker compose exec postgres psql -U concertsafe -d concertsafe`.
 
-To start again from a completely empty database: `docker-compose down -v` (or `docker compose down -v`).
+To start again from a completely empty database: `docker compose down -v`.
 
 ## Code structure
 
