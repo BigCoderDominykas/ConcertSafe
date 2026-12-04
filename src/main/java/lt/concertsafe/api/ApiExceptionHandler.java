@@ -4,12 +4,12 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
-import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
+import lt.concertsafe.security.LoginFailedException;
 import lt.concertsafe.service.InvalidRequestException;
 import lt.concertsafe.service.NotFoundException;
 import lt.concertsafe.service.SeatConflictException;
@@ -51,10 +51,10 @@ public class ApiExceptionHandler {
 		return new ErrorResponse("BAD_REQUEST", "Invalid or missing field: " + field + ".");
 	}
 
-	@ExceptionHandler(MissingRequestHeaderException.class)
-	@ResponseStatus(HttpStatus.BAD_REQUEST)
-	public ErrorResponse handleMissingHeader(MissingRequestHeaderException e) {
-		return new ErrorResponse("BAD_REQUEST", "Missing header " + e.getHeaderName() + ".");
+	@ExceptionHandler(LoginFailedException.class)
+	@ResponseStatus(HttpStatus.UNAUTHORIZED)
+	public ErrorResponse handleLoginFailed(LoginFailedException e) {
+		return new ErrorResponse("UNAUTHORIZED", e.getMessage());
 	}
 
 	@ExceptionHandler({ HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class })

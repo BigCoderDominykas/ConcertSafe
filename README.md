@@ -44,41 +44,52 @@ are in `compose.yaml` and are picked up automatically, so nothing needs to be co
 ```
 
 Tests start their own throw-away PostgreSQL 17.6 container (Testcontainers) and reset the demo data
-before every test. 15 tests:
+before every test. 18 tests:
 
 | Test class | What it checks |
 |------------|----------------|
 | `ReservationServiceTest` | normal reservation; **20 concurrent requests for one seat → exactly 1 success, 19 conflicts**; all-or-nothing when a seat is missing or taken; cancel frees seats; duplicate seats rejected |
-| `TenantIsolationTest` | tenant-b cannot read seats, reserve seats or cancel reservations of tenant-a's concert |
+| `TenantIsolationTest` | a logged-in tenant-b user cannot read seats, reserve seats or cancel reservations of tenant-a's concert |
+| `AuthenticationTest` | login returns a token with tenant and role; wrong password, missing token and tampered token → 401 |
 | `ReservationApiTest` | HTTP status codes and JSON bodies: 200, 201, 409, 404, 400 |
 | `ConcertSafeApplicationTests` | schema and demo data are created |
 
 ## Demo data
 
-Loaded by [V2__seed_data.sql](src/main/resources/db/migration/V2__seed_data.sql):
+Loaded by Flyway migrations in [db/migration](src/main/resources/db/migration):
 
 | Tenant | Concert | Seats |
 |--------|---------|-------|
 | `tenant-a` | `concert-101` | A1–A10, all AVAILABLE |
 | `tenant-b` | `concert-201` | B1–B5, all AVAILABLE |
 
-Customers (`customer-1` … `customer-100`) are plain identifiers sent in requests; there is no login in this stage.
+Users ([V3__users.sql](src/main/resources/db/migration/V3__users.sql)). **All demo users have the password `demo123`.**
+
+| Tenant | Role | Usernames |
+|--------|------|-----------|
+| `tenant-a` | ADMIN | `admin-a` |
+| `tenant-a` | CUSTOMER | `customer-1` … `customer-100` |
+| `tenant-b` | ADMIN | `admin-b` |
+| `tenant-b` | CUSTOMER | `customer-b1` … `customer-b5` |
 
 ## API
 
-Every request must have the header `X-Tenant-Id` (`tenant-a` or `tenant-b`).
+Log in first. Every other request needs the returned token in the header `Authorization: Bearer <token>`.
+The tenant and the customer are taken from the token, so a user can only act within their own organization.
 
 | Method | Path | Body | Success |
 |--------|------|------|---------|
+| POST | `/auth/login` | `{"username", "password"}` | 200, `{token, tenantId, role, expiresInSeconds}` |
 | GET | `/concerts/{concertId}/seats` | – | 200, list of `{seatId, status}` |
-| POST | `/reservations` | `{"concertId", "customerId", "seatIds": [...]}` | 201, `{reservationId, status: "RESERVED", seatIds}` |
+| POST | `/reservations` | `{"concertId", "seatIds": [...]}` | 201, `{reservationId, status: "RESERVED", seatIds}` |
 | DELETE | `/reservations/{reservationId}` | – | 200, `{reservationId, status: "CANCELLED", seatIds}` |
 
 Errors return `{"status": "...", "message": "..."}`:
 
 | Code | When |
 |------|------|
-| 400 BAD_REQUEST | missing header, empty seat list, missing field, same seat twice |
+| 400 BAD_REQUEST | empty seat list, missing field, same seat twice |
+| 401 UNAUTHORIZED | wrong username/password, missing, invalid or expired token |
 | 404 NOT_FOUND | concert/seat/reservation does not exist **or belongs to another tenant** |
 | 409 CONFLICT | a requested seat is already reserved (nothing is reserved), or reservation already cancelled |
 
@@ -90,19 +101,23 @@ With the app running, in a second terminal:
 ./demo.sh
 ```
 
-[demo.sh](demo.sh) resets the data and runs the scenario from the design document: 205 requests,
+[demo.sh](demo.sh) resets the data, logs in 101 users and runs the scenario from the design document: 205 requests,
 including 100 simultaneous requests for one seat. Expected result: 5 succeed (201), 200 are rejected
 (409 / 404), and no seat ends up with more than one active reservation. It can be run repeatedly.
+If the app runs on another port: `API=http://localhost:18080 ./demo.sh`.
 
 Single requests by hand:
 
 ```bash
-curl -H "X-Tenant-Id: tenant-a" localhost:8080/concerts/concert-101/seats
+TOKEN=$(curl -s -X POST localhost:8080/auth/login -H "Content-Type: application/json" \
+  -d '{"username":"customer-25","password":"demo123"}' | sed -E 's/.*"token":"([^"]+)".*/\1/')
 
-curl -X POST localhost:8080/reservations -H "X-Tenant-Id: tenant-a" -H "Content-Type: application/json" \
-  -d '{"concertId":"concert-101","customerId":"customer-25","seatIds":["A1","A2"]}'
+curl -H "Authorization: Bearer $TOKEN" localhost:8080/concerts/concert-101/seats
 
-curl -X DELETE localhost:8080/reservations/1 -H "X-Tenant-Id: tenant-a"
+curl -X POST localhost:8080/reservations -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"concertId":"concert-101","seatIds":["A1","A2"]}'
+
+curl -X DELETE localhost:8080/reservations/1 -H "Authorization: Bearer $TOKEN"
 ```
 
 To look at the database while the app runs: connect any SQL client to `localhost:5432`, database
@@ -116,10 +131,11 @@ To start again from a completely empty database: `docker-compose down -v` (or `d
 ```
 src/main/java/lt/concertsafe/
   api/         HTTP layer: controllers, request/response records, exception → status code mapping
+  security/    JWT login: SecurityConfig (rules, stateless), LoginService, TokenService, CurrentUser
   service/     business logic: ReservationService (core module), ConcertService, exceptions
-  domain/      JPA entities: Concert, Seat, Reservation, ReservationSeat
+  domain/      JPA entities: Concert, Seat, Reservation, ReservationSeat, User
   repository/  Spring Data repositories; SeatRepository.findAndLockSeats does SELECT ... FOR UPDATE
-src/main/resources/db/migration/   Flyway SQL: V1 schema, V2 demo data
+src/main/resources/db/migration/   Flyway SQL: V1 schema, V2 demo data, V3 users
 ```
 
 How concurrency is handled: `ReservationService.reserve` runs in one transaction and locks the requested

@@ -1,18 +1,24 @@
 package lt.concertsafe.api;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.validation.Valid;
+import lt.concertsafe.security.CurrentUser;
 import lt.concertsafe.service.ReservationResult;
 import lt.concertsafe.service.ReservationService;
 
+/**
+ * The tenant and the customer are taken from the verified token, never from the request body,
+ * so a user cannot act for another tenant or another customer by changing ids in the request.
+ */
 @RestController
 public class ReservationController {
 
@@ -24,15 +30,16 @@ public class ReservationController {
 
 	@PostMapping("/reservations")
 	@ResponseStatus(HttpStatus.CREATED)
-	public ReservationResult reserve(@RequestHeader(TenantHeader.NAME) String tenantId,
+	public ReservationResult reserve(@AuthenticationPrincipal Jwt token,
 			@Valid @RequestBody ReservationRequest request) {
-		return reservationService.reserve(tenantId, request.concertId(), request.customerId(), request.seatIds());
+		CurrentUser user = CurrentUser.from(token);
+		return reservationService.reserve(user.tenantId(), request.concertId(), user.username(), request.seatIds());
 	}
 
 	@DeleteMapping("/reservations/{reservationId}")
-	public ReservationResult cancel(@RequestHeader(TenantHeader.NAME) String tenantId,
-			@PathVariable Long reservationId) {
-		return reservationService.cancel(tenantId, reservationId);
+	public ReservationResult cancel(@AuthenticationPrincipal Jwt token, @PathVariable Long reservationId) {
+		CurrentUser user = CurrentUser.from(token);
+		return reservationService.cancel(user.tenantId(), reservationId);
 	}
 
 }

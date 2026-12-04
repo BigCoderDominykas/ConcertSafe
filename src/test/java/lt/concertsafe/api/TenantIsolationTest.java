@@ -11,18 +11,18 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.web.servlet.MockMvc;
 
 import lt.concertsafe.IntegrationTest;
 import lt.concertsafe.service.ReservationService;
 
-/** concert-101 belongs to tenant-a. tenant-b must not be able to read or change it, even knowing the ids. */
+/**
+ * concert-101 belongs to tenant-a. A logged-in tenant-b user must not be able to read or change it,
+ * even when they put tenant-a's ids into the request.
+ */
 class TenantIsolationTest extends IntegrationTest {
-
-	@Autowired
-	MockMvc mockMvc;
 
 	@Autowired
 	ReservationService reservationService;
@@ -32,7 +32,7 @@ class TenantIsolationTest extends IntegrationTest {
 
 	@Test
 	void otherTenantCannotReadSeats() throws Exception {
-		mockMvc.perform(get("/concerts/concert-101/seats").header("X-Tenant-Id", "tenant-b"))
+		mockMvc.perform(get("/concerts/concert-101/seats").header(HttpHeaders.AUTHORIZATION, bearer("customer-b1")))
 			.andExpect(status().isNotFound())
 			.andExpect(jsonPath("$.status").value("NOT_FOUND"))
 			.andExpect(jsonPath("$.message").value("Concert concert-101 not found."));
@@ -40,10 +40,10 @@ class TenantIsolationTest extends IntegrationTest {
 
 	@Test
 	void otherTenantCannotReserveSeat() throws Exception {
-		mockMvc.perform(post("/reservations").header("X-Tenant-Id", "tenant-b")
+		mockMvc.perform(post("/reservations").header(HttpHeaders.AUTHORIZATION, bearer("customer-b1"))
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
-						{"concertId": "concert-101", "customerId": "customer-50", "seatIds": ["A9"]}
+						{"concertId": "concert-101", "seatIds": ["A9"]}
 						"""))
 			.andExpect(status().isNotFound());
 
@@ -57,7 +57,7 @@ class TenantIsolationTest extends IntegrationTest {
 		Long reservationId = reservationService.reserve("tenant-a", "concert-101", "customer-1", List.of("A1"))
 			.reservationId();
 
-		mockMvc.perform(delete("/reservations/" + reservationId).header("X-Tenant-Id", "tenant-b"))
+		mockMvc.perform(delete("/reservations/" + reservationId).header(HttpHeaders.AUTHORIZATION, bearer("admin-b")))
 			.andExpect(status().isNotFound());
 
 		String status = jdbc.queryForObject("SELECT status FROM reservations WHERE id = ?", String.class,
