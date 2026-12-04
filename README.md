@@ -44,13 +44,15 @@ are in `compose.yaml` and are picked up automatically, so nothing needs to be co
 ```
 
 Tests start their own throw-away PostgreSQL 17.6 container (Testcontainers) and reset the demo data
-before every test. 24 tests:
+before every test. 30 tests:
 
 | Test class | What it checks |
 |------------|----------------|
 | `ReservationServiceTest` | normal reservation; **20 concurrent requests for one seat → exactly 1 success, 19 conflicts**; all-or-nothing when a seat is missing or taken; cancel frees seats; duplicate seats rejected |
 | `TenantIsolationTest` | a logged-in tenant-b user cannot read seats, reserve seats or cancel reservations of tenant-a's concert |
 | `RoleAccessTest` | ADMIN may list all reservations of their tenant, CUSTOMER gets 403; customers cancel only their own reservations, admins any of their tenant |
+| `TenantSettingsTest` | the same 3-seat request passes for tenant-a (limit 4) and fails for tenant-b (limit 2); after admin-a lowers tenant-a's limit only tenant-a changes; customers can't change settings |
+| `MaxSeatsPerReservationRuleTest` | unit test of the rule on its own (no Spring, no database) |
 | `AuthenticationTest` | login returns a token with tenant and role; wrong password, missing token and tampered token → 401 |
 | `ReservationApiTest` | HTTP status codes and JSON bodies: 200, 201, 409, 404, 400 |
 | `ConcertSafeApplicationTests` | schema and demo data are created |
@@ -85,6 +87,8 @@ The tenant and the customer are taken from the token, so a user can only act wit
 | POST | `/reservations` | `{"concertId", "seatIds": [...]}` | 201, `{reservationId, status: "RESERVED", customerId, seatIds}` |
 | DELETE | `/reservations/{reservationId}` | – | 200, `{reservationId, status: "CANCELLED", customerId, seatIds}` |
 | GET | `/reservations` | – | **ADMIN only**: 200, all reservations of the admin's tenant |
+| GET | `/settings` | – | 200, `{tenantId, maxSeatsPerReservation}` of the caller's tenant |
+| PUT | `/settings` | `{"maxSeatsPerReservation": 1..10}` | **ADMIN only**: 200, the changed settings |
 
 Roles:
 
@@ -93,14 +97,22 @@ Roles:
 | view seats, reserve | ✔ own tenant | ✔ own tenant |
 | cancel a reservation | only own (else 404) | any of own tenant |
 | list all reservations | ✘ 403 | ✔ own tenant |
+| view settings | ✔ own tenant | ✔ own tenant |
+| change settings | ✘ 403 | ✔ own tenant |
+
+Tenant settings ([V4__tenant_settings.sql](src/main/resources/db/migration/V4__tenant_settings.sql)):
+`tenant-a` allows at most **4** seats per reservation, `tenant-b` at most **2**. The reservation module applies
+the caller's tenant setting through the `ReservationRule` classes in
+[service/rules](src/main/java/lt/concertsafe/service/rules).
 
 Errors return `{"status": "...", "message": "..."}`:
 
 | Code | When |
 |------|------|
-| 400 BAD_REQUEST | empty seat list, missing field, same seat twice |
+| 400 BAD_REQUEST | empty seat list, missing field, same seat twice, setting out of range |
 | 401 UNAUTHORIZED | wrong username/password, missing, invalid or expired token |
 | 403 FORBIDDEN | logged in, but the role may not do this |
+| 422 RULE_VIOLATION | the request breaks the tenant's rule, e.g. more seats than the tenant allows |
 | 404 NOT_FOUND | concert/seat/reservation does not exist, **belongs to another tenant**, or (for customers) belongs to another customer |
 | 409 CONFLICT | a requested seat is already reserved (nothing is reserved), or reservation already cancelled |
 
@@ -143,10 +155,11 @@ To start again from a completely empty database: `docker-compose down -v` (or `d
 src/main/java/lt/concertsafe/
   api/         HTTP layer: controllers, request/response records, exception → status code mapping
   security/    JWT login: SecurityConfig (rules, stateless), LoginService, TokenService, CurrentUser
-  service/     business logic: ReservationService (core module), ConcertService, exceptions
-  domain/      JPA entities: Concert, Seat, Reservation, ReservationSeat, User
+  service/     business logic: ReservationService (core module), ConcertService, TenantSettingsService, exceptions
+  service/rules/  per-tenant reservation rules: ReservationRule interface, MaxSeatsPerReservationRule
+  domain/      JPA entities: Concert, Seat, Reservation, ReservationSeat, User, TenantSettings
   repository/  Spring Data repositories; SeatRepository.findAndLockSeats does SELECT ... FOR UPDATE
-src/main/resources/db/migration/   Flyway SQL: V1 schema, V2 demo data, V3 users
+src/main/resources/db/migration/   Flyway SQL: V1 schema, V2 demo data, V3 users, V4 tenant settings
 ```
 
 How concurrency is handled: `ReservationService.reserve` runs in one transaction and locks the requested

@@ -48,8 +48,9 @@ public class SecurityConfig {
 			.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 			.authorizeHttpRequests(auth -> auth
 				.requestMatchers(HttpMethod.POST, "/auth/login").permitAll()
-				// Role rules: only organizer staff may list all reservations of their tenant.
+				// Role rules: only organizer staff may list all reservations and change their tenant's settings.
 				.requestMatchers(HttpMethod.GET, "/reservations").hasRole("ADMIN")
+				.requestMatchers(HttpMethod.PUT, "/settings").hasRole("ADMIN")
 				.anyRequest().authenticated())
 			.oauth2ResourceServer(oauth -> oauth
 				.jwt(jwt -> jwt.jwtAuthenticationConverter(rolesFromToken()))

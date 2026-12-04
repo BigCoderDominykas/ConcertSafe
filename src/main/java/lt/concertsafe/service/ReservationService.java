@@ -11,9 +11,12 @@ import lt.concertsafe.domain.Reservation;
 import lt.concertsafe.domain.ReservationStatus;
 import lt.concertsafe.domain.Role;
 import lt.concertsafe.domain.Seat;
+import lt.concertsafe.domain.TenantSettings;
 import lt.concertsafe.repository.ConcertRepository;
 import lt.concertsafe.repository.ReservationRepository;
 import lt.concertsafe.repository.SeatRepository;
+import lt.concertsafe.service.rules.ReservationAttempt;
+import lt.concertsafe.service.rules.ReservationRule;
 
 /**
  * Core module: reserves seats safely when many requests arrive at the same time.
@@ -30,11 +33,19 @@ public class ReservationService {
 
 	private final ReservationRepository reservationRepository;
 
+	private final TenantSettingsService settingsService;
+
+	// Spring injects every bean that implements ReservationRule (currently MaxSeatsPerReservationRule).
+	private final List<ReservationRule> rules;
+
 	public ReservationService(ConcertRepository concertRepository, SeatRepository seatRepository,
-			ReservationRepository reservationRepository) {
+			ReservationRepository reservationRepository, TenantSettingsService settingsService,
+			List<ReservationRule> rules) {
 		this.concertRepository = concertRepository;
 		this.seatRepository = seatRepository;
 		this.reservationRepository = reservationRepository;
+		this.settingsService = settingsService;
+		this.rules = rules;
 	}
 
 	@Transactional
@@ -48,6 +59,14 @@ public class ReservationService {
 		// Another tenant's concert gets the same answer as a missing one, so nothing leaks.
 		if (!concertRepository.existsByIdAndTenantId(concertId, tenantId)) {
 			throw new NotFoundException("Concert " + concertId + " not found.");
+		}
+
+		// Step 2b: the tenant's own rules, configured in its settings (e.g. max seats per reservation).
+		// Checked before locking, so a request that breaks a rule never waits for or holds a lock.
+		TenantSettings settings = settingsService.getSettings(tenantId);
+		ReservationAttempt attempt = new ReservationAttempt(tenantId, concertId, customerId, seatLabels);
+		for (ReservationRule rule : rules) {
+			rule.check(attempt, settings);
 		}
 
 		// Step 3: load and LOCK the requested seats. Concurrent requests for the same seats wait here.

@@ -13,6 +13,7 @@ import lt.concertsafe.security.LoginFailedException;
 import lt.concertsafe.service.InvalidRequestException;
 import lt.concertsafe.service.NotFoundException;
 import lt.concertsafe.service.SeatConflictException;
+import lt.concertsafe.service.rules.ReservationRuleViolation;
 
 /** Turns exceptions into HTTP status codes and a small JSON error body. */
 @RestControllerAdvice
@@ -35,6 +36,12 @@ public class ApiExceptionHandler {
 	@ResponseStatus(HttpStatus.CONFLICT)
 	public ErrorResponse handleDatabaseConflict(DataIntegrityViolationException e) {
 		return new ErrorResponse("CONFLICT", "A requested seat is no longer available.");
+	}
+
+	@ExceptionHandler(ReservationRuleViolation.class)
+	@ResponseStatus(HttpStatus.UNPROCESSABLE_CONTENT)
+	public ErrorResponse handleRuleViolation(ReservationRuleViolation e) {
+		return new ErrorResponse("RULE_VIOLATION", e.getMessage());
 	}
 
 	@ExceptionHandler(InvalidRequestException.class)
