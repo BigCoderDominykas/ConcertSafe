@@ -80,11 +80,12 @@ export TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock
 ```
 
 Tests start their own throw-away PostgreSQL 17.6 container (Testcontainers) and reset the demo data
-before every test. 30 tests:
+before every test. 33 tests:
 
 | Test class | What it checks |
 |------------|----------------|
 | `ReservationServiceTest` | normal reservation; **20 concurrent requests for one seat → exactly 1 success, 19 conflicts**; all-or-nothing when a seat is missing or taken; cancel frees seats; duplicate seats rejected |
+| `ConcurrencyQualityTest` | quality attribute: 20, 100 and 200 concurrent requests for one seat, 3 rounds each → always exactly 1 success, N-1 conflicts, 1 active reservation |
 | `TenantIsolationTest` | a logged-in tenant-b user cannot read seats, reserve seats or cancel reservations of tenant-a's concert |
 | `RoleAccessTest` | ADMIN may list all reservations of their tenant, CUSTOMER gets 403; customers cancel only their own reservations, admins any of their tenant |
 | `TenantSettingsTest` | the same 3-seat request passes for tenant-a (limit 4) and fails for tenant-b (limit 2); after admin-a lowers tenant-a's limit only tenant-a changes; customers can't change settings |
@@ -184,6 +185,22 @@ To look at the database while the system runs: connect any SQL client to `localh
 `docker compose exec postgres psql -U concertsafe -d concertsafe`.
 
 To start again from a completely empty database: `docker compose down -v`.
+
+## Quality attribute: data integrity under concurrent reservations
+
+Goal from the stage I design (section 4): when N requests reserve the same free seat at the same moment, exactly one
+succeeds, N-1 get 409 CONFLICT, and the database holds exactly one active reservation for that seat.
+
+Repeat the experiment against the running system (`docker compose up`), in a second terminal:
+
+```bash
+./quality-test.sh
+```
+
+It logs in 100 customers and runs N = 20, 100 and 200 simultaneous HTTP requests for seat A1, 3 rounds each from
+clean data, checks the HTTP responses and the database, measures response times and writes the table to
+**[docs/quality-attribute-results.md](docs/quality-attribute-results.md)** (latest committed result: all 9 rounds passed).
+The same criterion is also checked automatically by `ConcurrencyQualityTest` in `./mvnw test`.
 
 ## Code structure
 
