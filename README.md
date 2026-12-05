@@ -1,10 +1,16 @@
 # ConcertSafe
 
-Concert seat reservation module that handles concurrent booking requests safely: when many users
-try to reserve the same seat at once, exactly one succeeds and the rest get a conflict.
-Two tenants (organizers) share the system, and neither can read or change the other's data.
+Multi-tenant (SaaS) concert seat reservation service that handles concurrent booking requests safely:
+when many users try to reserve the same seat at once, exactly one succeeds and the rest get a conflict.
 
-Design document (stage I): [1-etapas-projektavimo-dokumentas.pdf](1-etapas-projektavimo-dokumentas.pdf).
+- Two organizations (tenants) share the system; neither can read or change the other's data.
+- Users log in with JWT tokens and have a role: **ADMIN** (organizer staff) or **CUSTOMER**.
+- Each organization configures its own rule (max seats per reservation), applied by the reservation module.
+- The whole system (API + PostgreSQL) starts in Docker with one command and is configured via environment variables.
+
+Documents:
+- Stage I design document: [1-etapas-projektavimo-dokumentas.pdf](1-etapas-projektavimo-dokumentas.pdf)
+- Quality attribute results: [docs/quality-attribute-results.md](docs/quality-attribute-results.md)
 
 ## Requirements
 
@@ -31,6 +37,8 @@ Start the whole system (PostgreSQL + API):
 ```bash
 docker compose up --build
 ```
+
+(With colima and the standalone Compose binary, the same command is `docker-compose up --build`.)
 
 The API is on http://localhost:8080. Stop with Ctrl+C; `docker compose down -v` also deletes the database
 (the next start recreates it with clean demo data).
@@ -155,7 +163,26 @@ Errors return `{"status": "...", "message": "..."}`:
 
 ## Demo
 
-With the system running (`docker compose up`), in a second terminal:
+With the system running (`docker compose up`), in a second terminal. Both scripts reset the demo data first,
+can be run repeatedly, and accept another address via `API=http://localhost:18080 ./script.sh`.
+
+### SaaS features: login, isolation, roles, tenant setting, stateless API
+
+```bash
+./saas-demo.sh
+```
+
+[saas-demo.sh](saas-demo.sh) shows, with the HTTP code of every response:
+
+| Step | What happens | Expected |
+|------|--------------|----------|
+| 1. Login | admin-a logs in; wrong password; request without token | 200 with token (tenant + role); 401; 401 |
+| 2. Tenant isolation | tenant-b users read / reserve / cancel tenant-a data using tenant-a's ids | 404, 404, 404; admin-b's list is empty |
+| 3. Roles | list all reservations as customer vs admin; customer cancels another customer's reservation; customer changes settings | 403 vs 200; 404; 403 |
+| 4. Tenant setting | 3 seats: tenant-a (limit 4) vs tenant-b (limit 2); admin-a sets limit 2; tenant-a 3 seats again; tenant-b unchanged | 201 vs 422; 200; 422; tenant-b still 2, 2 seats → 201 |
+| 5. Stateless API | `docker compose restart app`, then reuse admin-a's old token | 200 |
+
+### Concurrency scenario from the design document
 
 ```bash
 ./demo.sh
@@ -163,8 +190,7 @@ With the system running (`docker compose up`), in a second terminal:
 
 [demo.sh](demo.sh) resets the data, logs in 101 users and runs the scenario from the design document: 205 requests,
 including 100 simultaneous requests for one seat. Expected result: 5 succeed (201), 200 are rejected
-(409 / 404), and no seat ends up with more than one active reservation. It can be run repeatedly.
-If the app runs on another port: `API=http://localhost:18080 ./demo.sh`.
+(409 / 404), and no seat ends up with more than one active reservation.
 
 Single requests by hand:
 
