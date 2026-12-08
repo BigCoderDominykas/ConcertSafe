@@ -10,6 +10,7 @@ when many users try to reserve the same seat at once, exactly one succeeds and t
 
 Documents:
 - Stage I design document: [1-etapas-projektavimo-dokumentas.pdf](1-etapas-projektavimo-dokumentas.pdf)
+- **Stage III architecture document:** [docs/architekturos-dokumentas.pdf](docs/architekturos-dokumentas.pdf)
 - Quality attribute results: [docs/quality-attribute-results.md](docs/quality-attribute-results.md)
 
 ## Requirements
